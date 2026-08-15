@@ -11,6 +11,8 @@ static/*.mp3
 *.mp3
 
 # --- Python & Environment ---
+.coverage
+.pytest_cache/
 __pycache__/
 core/__pycache__/
 venv/
