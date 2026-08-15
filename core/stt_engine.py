@@ -1,8 +1,11 @@
+import logging
 import os
 import requests
 from dotenv import load_dotenv
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 # Get your API key from the .env file
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
@@ -10,12 +13,13 @@ SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 def transcribe_audio(file_path):
     """
     Sends audio to Sarvam AI and extracts the transcript.
-    Includes error handling to prevent the 'KeyError: transcript' crash.
+    Returns the transcript string, or None if transcription failed.
     """
     url = "https://api.sarvam.ai/speech-to-text"
-    
+
     if not SARVAM_API_KEY:
-        return "Error: SARVAM_API_KEY not found in .env"
+        logger.error("SARVAM_API_KEY not found in .env")
+        return None
 
     headers = {
         "api-subscription-key": SARVAM_API_KEY
@@ -33,26 +37,25 @@ def transcribe_audio(file_path):
                 'model': 'saaras:v3'
             }
 
-            response = requests.post(url, headers=headers, files=files, data=data)
-            
-            # --- DEBUGGING LAYER ---
-            # This prints the raw response to your terminal so you can see the fix
+            response = requests.post(url, headers=headers, files=files, data=data, timeout=60)
+
+            if response.status_code != 200:
+                logger.error("Sarvam STT failed with status %d: %s", response.status_code, response.text)
+                return None
+
             result = response.json()
-            print(f"DEBUG: Sarvam Raw Response: {result}")
+            logger.debug("Sarvam raw response: %s", result)
 
-            if response.status_code == 200:
-                # Use .get() to prevent 'KeyError' crashes
-                transcript = result.get('transcript') or result.get('text')
-                
-                if transcript:
-                    return transcript
-                else:
-                    return "Error: Response received but no transcript key found."
-            else:
-                return f"Error {response.status_code}: {result.get('error', 'Unknown Error')}"
+            transcript = result.get('transcript') or result.get('text')
+            if not transcript:
+                logger.error("Sarvam STT response has no transcript: %s", result)
+                return None
 
-    except Exception as e:
-        return f"Pipeline Connection Error: {str(e)}"
+            return transcript
+
+    except Exception:
+        logger.exception("Sarvam STT request failed for %s", file_path)
+        return None
 
 if __name__ == "__main__":
     # Quick local test

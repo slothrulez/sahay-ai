@@ -1,9 +1,12 @@
+import base64
+import logging
 import os
 import requests
-import base64
 from dotenv import load_dotenv
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 
@@ -22,19 +25,26 @@ def synthesize_speech(text, language_code="ta-IN"): # Defaulted to Hindi for Sah
         "api-subscription-key": SARVAM_API_KEY
     }
 
+    if not SARVAM_API_KEY:
+        logger.error("SARVAM_API_KEY not found in .env")
+        return None
+
     try:
-        response = requests.post(url, json=payload, headers=headers)
+        response = requests.post(url, json=payload, headers=headers, timeout=60)
+        if response.status_code != 200:
+            logger.error("Sarvam TTS failed with status %d: %s", response.status_code, response.text)
+            return None
+
         result = response.json()
+        logger.debug("Sarvam TTS response: %s", result)
 
-        # --- DEBUGGING LAYER ---
-        # print(f"DEBUG: Sarvam TTS Response: {result}")
-
-        # Sarvam Bulbul:v2 returns 'audio_codes' which is a list of base64 strings
-        audio_base64 = result.get('audio_codes', [None])[0]
-
-        if not audio_base64:
-            # Fallback check for older 'audios' key or 'audio' key
-            audio_base64 = result.get('audios', [None])[0] or result.get('audio')
+        # Sarvam Bulbul:v2 returns 'audio_codes' which is a list of base64 strings;
+        # older responses may use 'audios' or 'audio'
+        audio_base64 = (
+            next(iter(result.get('audio_codes') or []), None)
+            or next(iter(result.get('audios') or []), None)
+            or result.get('audio')
+        )
 
         if audio_base64:
             # 1. Decode the base64 string into actual audio bytes
@@ -47,11 +57,11 @@ def synthesize_speech(text, language_code="ta-IN"): # Defaulted to Hindi for Sah
             
             return output_path
         else:
-            print(f"TTS Error: No audio data in response. Full response: {result}")
+            logger.error("Sarvam TTS response has no audio data: %s", result)
             return None
 
-    except Exception as e:
-        print(f"TTS Pipeline Error: {str(e)}")
+    except Exception:
+        logger.exception("Sarvam TTS request failed")
         return None
 
 if __name__ == "__main__":
