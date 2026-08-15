@@ -1,14 +1,11 @@
-import os
 import requests
 import base64
-from dotenv import load_dotenv
 
-load_dotenv()
-
-SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
+from core.config import SARVAM_API_BASE, sarvam_headers
+from core.audio_utils import save_audio_bytes
 
 def synthesize_speech(text, language_code="ta-IN"): # Defaulted to Hindi for Sahay
-    url = "https://api.sarvam.ai/text-to-speech"
+    url = f"{SARVAM_API_BASE}/text-to-speech"
     
     payload = {
         "inputs": [text],
@@ -17,10 +14,7 @@ def synthesize_speech(text, language_code="ta-IN"): # Defaulted to Hindi for Sah
         "model": "bulbul:v2"
     }
     
-    headers = {
-        "Content-Type": "application/json", 
-        "api-subscription-key": SARVAM_API_KEY
-    }
+    headers = sarvam_headers(json_content=True)
 
     try:
         response = requests.post(url, json=payload, headers=headers)
@@ -37,15 +31,9 @@ def synthesize_speech(text, language_code="ta-IN"): # Defaulted to Hindi for Sah
             audio_base64 = result.get('audios', [None])[0] or result.get('audio')
 
         if audio_base64:
-            # 1. Decode the base64 string into actual audio bytes
+            # Decode the base64 string and save it as a wav file for the browser to play
             audio_bytes = base64.b64decode(audio_base64)
-            
-            # 2. Save it as a wav file for the browser to play
-            output_path = os.path.join("temp_audio", "output.wav")
-            with open(output_path, "wb") as f:
-                f.write(audio_bytes)
-            
-            return output_path
+            return save_audio_bytes(audio_bytes, "output.wav")
         else:
             print(f"TTS Error: No audio data in response. Full response: {result}")
             return None

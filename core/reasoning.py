@@ -1,16 +1,13 @@
-import os
 import requests
-from dotenv import load_dotenv
 
-load_dotenv()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+from core.config import GEMINI_API_KEY, GEMINI_API_BASE
 
 def simplify_query(user_text):
     headers = {'Content-Type': 'application/json'}
     
     try:
         # 1. ASK GOOGLE: "What models do I actually have access to?"
-        models_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={GEMINI_API_KEY}"
+        models_url = f"{GEMINI_API_BASE}/models?key={GEMINI_API_KEY}"
         models_resp = requests.get(models_url)
         models_data = models_resp.json()
         
@@ -31,7 +28,7 @@ def simplify_query(user_text):
 
         # 3. USE THE SELECTED MODEL
         # Note: selected_model already contains the "models/" prefix
-        url = f"https://generativelanguage.googleapis.com/v1beta/{selected_model}:generateContent?key={GEMINI_API_KEY}"
+        url = f"{GEMINI_API_BASE}/{selected_model}:generateContent?key={GEMINI_API_KEY}"
         
         prompt_text = f"You are Sahay AI. Provide a simple answer(maximum 500 characters total) in the SAME language as the user's question: {user_text}"
         payload = {"contents": [{"parts": [{"text": prompt_text}]}]}

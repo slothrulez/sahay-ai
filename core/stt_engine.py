@@ -1,25 +1,20 @@
 import os
 import requests
-from dotenv import load_dotenv
 
-load_dotenv()
-
-# Get your API key from the .env file
-SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
+from core.config import SARVAM_API_KEY, SARVAM_API_BASE, sarvam_headers
+from core.audio_utils import temp_audio_path
 
 def transcribe_audio(file_path):
     """
     Sends audio to Sarvam AI and extracts the transcript.
     Includes error handling to prevent the 'KeyError: transcript' crash.
     """
-    url = "https://api.sarvam.ai/speech-to-text"
+    url = f"{SARVAM_API_BASE}/speech-to-text"
     
     if not SARVAM_API_KEY:
         return "Error: SARVAM_API_KEY not found in .env"
 
-    headers = {
-        "api-subscription-key": SARVAM_API_KEY
-    }
+    headers = sarvam_headers()
 
     # Opening the file in binary mode
     try:
@@ -56,4 +51,4 @@ def transcribe_audio(file_path):
 
 if __name__ == "__main__":
     # Quick local test
-    print(transcribe_audio("temp_audio/web_input.wav"))
+    print(transcribe_audio(temp_audio_path("web_input.wav")))
