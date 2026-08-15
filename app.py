@@ -1,13 +1,17 @@
 import os
 import time
+from functools import wraps
+from urllib.parse import urlparse
+
 import requests
-from flask import Flask, request, send_file, render_template, jsonify, send_from_directory
+from flask import Flask, request, abort, send_from_directory
 from flask_cors import CORS
 from dotenv import load_dotenv
 
 # Signal Processing & Telephony
 from pydub import AudioSegment  # Requires FFmpeg
 from twilio.twiml.voice_response import VoiceResponse
+from twilio.request_validator import RequestValidator
 
 # Neural Pipeline Modules
 from core.stt_engine import transcribe_audio
@@ -17,10 +21,41 @@ from core.tts_engine import synthesize_speech
 # Initialize Environment & Credentials
 load_dotenv()
 app = Flask(__name__)
-CORS(app)
+
+# CORS is disabled unless explicit origins are configured
+allowed_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if allowed_origins:
+    CORS(app, origins=allowed_origins)
 
 TWILIO_SID = os.getenv("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH = os.getenv("TWILIO_AUTH_TOKEN")
+
+# Public base URL of this server (e.g. your ngrok tunnel URL)
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+
+ALLOWED_RECORDING_HOST = "api.twilio.com"
+
+
+def validate_twilio_request(f):
+    """Rejects requests that do not carry a valid Twilio signature."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        validator = RequestValidator(TWILIO_AUTH or "")
+        url = request.url
+        proto = request.headers.get("X-Forwarded-Proto")
+        if proto == "https" and url.startswith("http://"):
+            url = "https://" + url[len("http://"):]
+        signature = request.headers.get("X-Twilio-Signature", "")
+        if not TWILIO_AUTH or not validator.validate(url, request.form, signature):
+            abort(403)
+        return f(*args, **kwargs)
+    return decorated
+
+
+def is_allowed_recording_url(url):
+    """Only allow fetching recordings from Twilio over HTTPS."""
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and parsed.hostname == ALLOWED_RECORDING_HOST
 
 # --- SYSTEM INITIALIZATION ---
 for folder in ['temp_audio', 'static']:
@@ -43,6 +78,7 @@ def condition_audio(input_path):
 # --- TELEPHONY PATHWAY (TWILIO) ---
 
 @app.route("/voice", methods=['POST'])
+@validate_twilio_request
 def voice_entry():
     response = VoiceResponse()
     response.say("Namaste. Sahay AI mein aapka swagat hai. Kripya apna sawal puche.", language='hi-IN')
@@ -50,10 +86,11 @@ def voice_entry():
     return str(response)
 
 @app.route("/process-voice", methods=['POST'])
+@validate_twilio_request
 def telephony_pipeline():
     try:
         audio_url = request.form.get('RecordingUrl')
-        if not audio_url:
+        if not audio_url or not is_allowed_recording_url(audio_url):
             return str(VoiceResponse().say("Audio not detected."))
 
         # 1. THE NEURAL BUFFER: Wait for Cloud Finalization
@@ -63,7 +100,7 @@ def telephony_pipeline():
 
         # 2. SECURE INGESTION
         raw_path = os.path.join('temp_audio', 'raw_telephony_input.wav')
-        download_res = requests.get(audio_url, auth=(TWILIO_SID, TWILIO_AUTH), stream=True)
+        download_res = requests.get(audio_url, auth=(TWILIO_SID, TWILIO_AUTH), stream=True, timeout=30)
         
         if download_res.status_code == 200:
             with open(raw_path, 'wb') as f:
@@ -94,9 +131,8 @@ def telephony_pipeline():
         # Safety Buffer: Give a small verbal cue while Twilio fetches the file
         response.say("Jawaab suniye.", language='hi-IN')
         
-        # !! RE-CHECK YOUR NGROK URL !!
-        ngrok_url = "https://felice-tendinous-blakely.ngrok-free.dev" 
-        response.play(f"{ngrok_url}/static/telephony_output.wav")
+        base_url = PUBLIC_BASE_URL or request.host_url.rstrip("/")
+        response.play(f"{base_url}/static/telephony_output.wav")
         
         return str(response)
 
@@ -114,8 +150,9 @@ def serve_static(filename):
         # CRITICAL: This header prevents the 'Application Error' by bypassing ngrok's UI
         response.headers['ngrok-skip-browser-warning'] = 'true'
         return response
-    except Exception as e:
-        return str(e), 404
+    except Exception:
+        return "Not found", 404
 
 if __name__ == "__main__":
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    debug_mode = os.getenv("FLASK_DEBUG", "").lower() in ("1", "true", "yes")
+    app.run(host='0.0.0.0', port=5000, debug=debug_mode)

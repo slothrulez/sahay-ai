@@ -23,7 +23,7 @@ def synthesize_speech(text, language_code="ta-IN"): # Defaulted to Hindi for Sah
     }
 
     try:
-        response = requests.post(url, json=payload, headers=headers)
+        response = requests.post(url, json=payload, headers=headers, timeout=60)
         result = response.json()
 
         # --- DEBUGGING LAYER ---

@@ -130,6 +130,7 @@ TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
 SARVAM_API_KEY=
 GEMINI_API_KEY=
+PUBLIC_BASE_URL=   # your public tunnel URL (e.g. https://xxxx.ngrok-free.dev)
 ```
 
 ## How to Run
