@@ -33,7 +33,7 @@ def transcribe_audio(file_path):
                 'model': 'saaras:v3'
             }
 
-            response = requests.post(url, headers=headers, files=files, data=data)
+            response = requests.post(url, headers=headers, files=files, data=data, timeout=60)
             
             # --- DEBUGGING LAYER ---
             # This prints the raw response to your terminal so you can see the fix
