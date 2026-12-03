@@ -3,36 +3,36 @@ import time
 import requests
 from flask import Flask, request, send_file, render_template, jsonify, send_from_directory
 from flask_cors import CORS
-from dotenv import load_dotenv
 
 # Signal Processing & Telephony
 from pydub import AudioSegment  # Requires FFmpeg
 from twilio.twiml.voice_response import VoiceResponse
 
 # Neural Pipeline Modules
+from core.config import TWILIO_SID, TWILIO_AUTH
+from core.audio_utils import ensure_dirs, temp_audio_path, save_audio_bytes, STATIC_DIR
 from core.stt_engine import transcribe_audio
 from core.reasoning import simplify_query
 from core.tts_engine import synthesize_speech
 
-# Initialize Environment & Credentials
-load_dotenv()
 app = Flask(__name__)
 CORS(app)
 
-TWILIO_SID = os.getenv("TWILIO_ACCOUNT_SID")
-TWILIO_AUTH = os.getenv("TWILIO_AUTH_TOKEN")
-
 # --- SYSTEM INITIALIZATION ---
-for folder in ['temp_audio', 'static']:
-    if not os.path.exists(folder):
-        os.makedirs(folder)
+ensure_dirs()
+
+def hindi_voice_reply(text):
+    """Builds a TwiML response that speaks the given text in Hindi."""
+    response = VoiceResponse()
+    response.say(text, language='hi-IN')
+    return response
 
 def condition_audio(input_path):
     """Normalizes 8kHz PSTN audio to AI-Standard 16kHz Mono WAV"""
     try:
         audio = AudioSegment.from_file(input_path)
         audio = audio.set_frame_rate(16000).set_channels(1).set_sample_width(2)
-        conditioned_path = os.path.join('temp_audio', 'conditioned_telephony.wav')
+        conditioned_path = temp_audio_path('conditioned_telephony.wav')
         audio.export(conditioned_path, format="wav")
         print(f"DEBUG: Signal Conditioned at {conditioned_path}")
         return conditioned_path
@@ -44,8 +44,7 @@ def condition_audio(input_path):
 
 @app.route("/voice", methods=['POST'])
 def voice_entry():
-    response = VoiceResponse()
-    response.say("Namaste. Sahay AI mein aapka swagat hai. Kripya apna sawal puche.", language='hi-IN')
+    response = hindi_voice_reply("Namaste. Sahay AI mein aapka swagat hai. Kripya apna sawal puche.")
     response.record(action="/process-voice", method="POST", maxLength=10)
     return str(response)
 
@@ -62,12 +61,10 @@ def telephony_pipeline():
             audio_url += ".wav"
 
         # 2. SECURE INGESTION
-        raw_path = os.path.join('temp_audio', 'raw_telephony_input.wav')
         download_res = requests.get(audio_url, auth=(TWILIO_SID, TWILIO_AUTH), stream=True)
         
         if download_res.status_code == 200:
-            with open(raw_path, 'wb') as f:
-                f.write(download_res.content)
+            raw_path = save_audio_bytes(download_res.content, 'raw_telephony_input.wav')
             print(f"DEBUG: Secure Download successful. Size: {os.path.getsize(raw_path)} bytes")
         else:
             return str(VoiceResponse().say("Cloud authentication failed."))
@@ -77,22 +74,18 @@ def telephony_pipeline():
         user_text = transcribe_audio(clean_path)
         
         if not user_text or "error" in str(user_text).lower():
-            res = VoiceResponse()
-            res.say("Maaf kijiye, awaaz samajh nahi aayi.", language='hi-IN')
-            return str(res)
+            return str(hindi_voice_reply("Maaf kijiye, awaaz samajh nahi aayi."))
 
         simplified_response = simplify_query(user_text)
         raw_out_path = synthesize_speech(simplified_response)
-        final_out_path = os.path.join('static', 'telephony_output.wav')
+        final_out_path = os.path.join(STATIC_DIR, 'telephony_output.wav')
         
         if os.path.exists(raw_out_path):
             os.replace(raw_out_path, final_out_path)
 
         # 4. RESPONSE SERIALIZATION
-        response = VoiceResponse()
-        
         # Safety Buffer: Give a small verbal cue while Twilio fetches the file
-        response.say("Jawaab suniye.", language='hi-IN')
+        response = hindi_voice_reply("Jawaab suniye.")
         
         # !! RE-CHECK YOUR NGROK URL !!
         ngrok_url = "https://felice-tendinous-blakely.ngrok-free.dev" 
@@ -110,7 +103,7 @@ def telephony_pipeline():
 def serve_static(filename):
     """Serves audio binaries and forces ngrok to skip the warning page"""
     try:
-        response = send_from_directory('static', filename)
+        response = send_from_directory(STATIC_DIR, filename)
         # CRITICAL: This header prevents the 'Application Error' by bypassing ngrok's UI
         response.headers['ngrok-skip-browser-warning'] = 'true'
         return response
